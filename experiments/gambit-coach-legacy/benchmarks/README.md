@@ -1,0 +1,5 @@
+# Coaching benchmark
+
+The suite builder uses the latest completed local review, active puzzles and curriculum chapters. It creates 20 prompts, four each for saved analysis, exploration, puzzles, human-style lines and lessons. Human-style prompts use saved engine lines as stand-ins when Maia predictions are unavailable. The generated suite contains local game data and stays in the container's temporary directory.
+
+Run inside the Gambit backend container with `PYTHONPATH=/app` and the usual database and LLM environment. Run `build_suite.py` first, then `run_suite.py`. The runner measures five single requests and a 20-request batch with eight client workers by default. Pass `--workers 12` to reproduce the full tuning report concurrency. Results in `/tmp/gambit-bench-result.json` contain timing metadata only. Use `--suite` and `--output` to change the paths. It uses the application's current token and reasoning budgets for each prompt type. Run with the LLM otherwise idle for comparable results. Each run sends real inference requests.

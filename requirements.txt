@@ -1,0 +1,61 @@
+
+# --- Core ML: PyTorch is provided by the base Docker image ---
+transformers
+datasets
+accelerate
+safetensors
+huggingface_hub
+tokenizers
+
+# --- Fine-tuning and quantization ---
+peft
+bitsandbytes
+
+# --- NLP ---
+nltk
+spacy
+scikit-learn
+
+# --- Embeddings and semantic search ---
+sentence-transformers
+faiss-cpu
+
+# --- LangChain ecosystem ---
+langchain
+langchain-community
+langchain-text-splitters
+langchain-huggingface
+langchain-ollama
+langchain-openai
+
+# --- Agent and API development ---
+ollama
+openai
+httpx
+requests
+fastapi
+uvicorn
+
+# --- Data processing and visualization ---
+numpy
+pandas
+matplotlib
+seaborn
+ipywidgets
+tensorboard
+
+# --- Jupyter ---
+jupyterlab
+
+# --- MongoDB ---
+pymongo
+
+# --- MySQL and SQL ---
+mysql-connector-python
+sqlalchemy
+
+# --- Utilities ---
+python-dotenv
+tqdm
+rich
+pydantic

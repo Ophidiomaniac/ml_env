@@ -1,0 +1,132 @@
+<!doctype html>
+<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>LLM Gateway · Monitor</title><link rel="icon" href="/favicon.ico">
+<style>
+:root{color-scheme:dark;--bg:#0b0b0c;--panel:#161617;--line:#303033;--muted:#a4a4ad;--text:#ededf0;--blue:#69a9ff;--green:#4bd6a2;--red:#ff7184;--amber:#ffc46b}
+*{box-sizing:border-box}body{margin:0;background:var(--bg);color:var(--text);font:14px system-ui,sans-serif}header{border-bottom:1px solid var(--line);background:#101011;position:sticky;top:0;z-index:2}main,.bar{max-width:1480px;margin:auto;padding:22px 30px}.bar{display:flex;align-items:center;gap:22px;padding-top:15px;padding-bottom:15px}.brand{font-size:20px;font-weight:700;letter-spacing:-.7px}.live{color:var(--green);font-size:12px}.live:before{content:'●';margin-right:7px}nav{margin-left:auto;display:flex;gap:6px}button,select,input{font:inherit;color:var(--text);background:#222224;border:1px solid var(--line);border-radius:8px;padding:8px 12px}button{cursor:pointer}button:hover,button.active{background:#303034;border-color:var(--blue)}h1{font-size:26px;margin:0 0 5px;letter-spacing:-1px}h2{font-size:16px;margin:0 0 14px}p{color:var(--muted);margin:0 0 18px}.grid{display:grid;gap:14px}.cards{grid-template-columns:repeat(4,1fr);margin:18px 0}.card,.panel{background:var(--panel);border:1px solid var(--line);border-radius:13px;padding:17px;min-width:0}.label,.muted{color:var(--muted);font-size:12px}.number{font-size:29px;font-weight:700;margin-top:6px}.charts{grid-template-columns:1.4fr 1fr}.chart{height:180px;width:100%;display:block}.wide{grid-column:1/-1}.legend{display:flex;gap:15px;flex-wrap:wrap;font-size:12px;color:var(--muted)}.dot{display:inline-block;width:9px;height:9px;border-radius:50%;margin-right:5px}.barrow{display:grid;grid-template-columns:100px 1fr 45px;align-items:center;gap:10px;margin:13px 0}.track{height:9px;background:#303033;border-radius:8px;overflow:hidden}.fill{height:100%;border-radius:8px;background:var(--blue)}.split{display:grid;grid-template-columns:minmax(260px, .85fr) minmax(0,1.4fr);gap:15px}.scroll{max-height:68vh;overflow:auto}.row{padding:11px;border-bottom:1px solid var(--line);cursor:pointer}.row:hover,.row.selected{background:#29292c}.rowtop{display:flex;justify-content:space-between;gap:8px}.badge{font-size:11px;border-radius:6px;padding:3px 7px;background:#29292c}.ok{color:var(--green)}.bad{color:var(--red)}.toolbar{display:flex;align-items:center;gap:9px;flex-wrap:wrap;margin-bottom:12px}.toolbar input{flex:1;min-width:150px}.json{font:13px/1.6 ui-monospace,Consolas,monospace;overflow-wrap:anywhere;color:#c5d8ed}.json details{margin-left:14px}.json summary{cursor:pointer;color:var(--muted)}.json .leaf{margin-left:16px}.key{color:#91bfff}.str{color:#93ddb3}.num{color:#ffca84}pre{white-space:pre-wrap;overflow-wrap:anywhere;margin:0;font:12px/1.55 ui-monospace,Consolas,monospace}.log{border-bottom:1px solid var(--line);padding:10px 0}.hidden{display:none!important}.notice{color:var(--amber)}@media(max-width:850px){.charts,.split{grid-template-columns:1fr}.cards{grid-template-columns:repeat(2,1fr)}main,.bar{padding:15px}.bar{flex-wrap:wrap}nav{margin-left:0}.scroll{max-height:45vh}}
+nav a,a{color:#9bbfff;text-decoration:none}a:hover{text-decoration:underline}nav a{padding:7px 10px;border-radius:7px}nav a:hover{background:#29292c;text-decoration:none}section{scroll-margin-top:85px;margin-bottom:38px}.ports{margin-top:15px}.tablewrap{overflow-x:auto}table{width:100%;border-collapse:collapse;text-align:left}th,td{padding:10px 8px;border-bottom:1px solid var(--line);white-space:nowrap}th{color:var(--muted);font-size:12px;font-weight:500}tr:last-child td{border-bottom:0}.chart{height:190px}.barrow .track{background:#303033}
+html{scroll-behavior:smooth}@media(prefers-reduced-motion:reduce){html{scroll-behavior:auto}}.jsoncode{font:13px/1.6 ui-monospace,Consolas,monospace;white-space:pre;overflow:auto;max-height:55vh;background:#101011;border:1px solid var(--line);border-radius:8px;padding:12px;margin:0 0 18px;color:var(--text)}
+.requestmeta{display:grid;gap:8px;margin:0 0 18px;overflow-wrap:anywhere}.requestmeta div{display:grid;gap:3px}.requestmeta code{font-size:13px;color:var(--text)}
+</style></head><body>
+<header><div class="bar"><div class="brand">LLM Gateway</div><span class="live" id="live">Connecting</span><nav><a href="#overview">Overview</a><a href="#logs">Live logs</a><a href="#network">Network</a></nav></div></header>
+<main>
+<section id="overview"><h1>Gateway overview</h1><p>Recent retained requests · charts cover the last 60 minutes · no completed requests counts as 100% success</p>
+<div class="grid cards" id="cards"></div>
+<div class="grid charts">
+<div class="panel"><h2>Incoming requests</h2><svg class="chart" id="volume" viewBox="0 0 500 180" ></svg></div>
+<div class="panel"><h2>Requests by source</h2><div id="sources"></div></div>
+<div class="panel"><h2>Success rate</h2><svg class="chart" id="success" viewBox="0 0 500 180" ></svg><div class="legend"><span><i class="dot" style="background:var(--green)"></i>Completed successfully</span></div></div>
+<div class="panel"><h2>HTTP status codes</h2><svg class="chart" id="errors" viewBox="0 0 500 180" ></svg><div class="legend" id="errorLegend"></div></div>
+</div><div class="panel ports"><h2>Ports and services</h2><p>Configured host ports · links open locally in a new tab</p>
+<div class="tablewrap"><table><thead><tr><th>Port</th><th>Service</th><th>Purpose</th><th>Open</th></tr></thead><tbody>
+<tr><td>5051</td><td>Money Tracker</td><td>Personal expense website</td><td><a href="http://127.0.0.1:5051" target="_blank" rel="noopener">Website ↗</a></td></tr>
+<tr><td>5173</td><td>Gambit frontend</td><td>Development website</td><td><a href="http://127.0.0.1:5173" target="_blank" rel="noopener">Website ↗</a></td></tr>
+<tr><td>8000</td><td>LLM Gateway</td><td>OpenAI-compatible API and dashboard</td><td><a href="/dashboard/">Dashboard</a></td></tr>
+<tr><td>8001</td><td>Gambit backend</td><td>FastAPI and chess analysis</td><td><a href="http://127.0.0.1:8001/docs" target="_blank" rel="noopener">API docs ↗</a></td></tr>
+<tr><td>8080</td><td>Gambit LAN web</td><td>Website available on LAN</td><td><a href="http://127.0.0.1:8080" target="_blank" rel="noopener">Website ↗</a></td></tr>
+<tr><td>8888</td><td>JupyterLab</td><td>ML notebooks</td><td><a href="http://127.0.0.1:8888" target="_blank" rel="noopener">Website ↗</a></td></tr>
+<tr><td>3306</td><td>MySQL</td><td>Database</td><td>—</td></tr>
+<tr><td>18001</td><td>llama.cpp</td><td>Direct GPU inference API</td><td>—</td></tr>
+<tr><td>27017</td><td>MongoDB</td><td>Configured database port</td><td>—</td></tr>
+</tbody></table></div></div>
+</section>
+<section id="logs"><h1>Live logs</h1><p>Latest 100 requests, reconstructed from network history.</p><div class="panel"><div class="toolbar"><button id="pause">Pause</button><button id="latest">Jump to latest</button></div><div id="loglines" class="scroll"></div></div></section>
+<section id="network"><h1>Network</h1><p>Inspect retained request and response JSON. Expand objects or copy either payload.</p>
+<div class="split"><div class="panel"><div class="toolbar"><input id="filter" placeholder="Filter source, status or ID"></div><div id="rows" class="scroll"></div></div>
+<div class="panel"><div id="detail" class="muted">Select a request to inspect it.</div></div></div></section>
+<div id="err" class="notice"></div></main>
+<script>
+const $=id=>document.getElementById(id);let selected=null, records=[], logRevision='', paused=false;
+const colors=['#ff7184','#ffc46b','#c290ff','#f18d5b','#70cad6','#f280b6'];
+function el(tag,txt,cls){let e=document.createElement(tag);if(txt!==undefined)e.textContent=txt;if(cls)e.className=cls;return e}
+async function get(p){let r=await fetch('/dashboard/api/'+p,{cache:'no-store'});if(!r.ok)throw Error(r.status);return r.json()}
+function chart(id,series,max){
+let svg=$(id);svg.replaceChildren();
+const w=Math.max(180,svg.getBoundingClientRect().width),h=svg.getBoundingClientRect().height||190;
+svg.setAttribute('viewBox','0 0 '+w+' '+h);svg.removeAttribute('preserveAspectRatio');
+const ns='http://www.w3.org/2000/svg';
+function node(t,a){let n=document.createElementNS(ns,t);Object.entries(a).forEach(([k,v])=>n.setAttribute(k,v));svg.append(n);return n}
+function label(x,y,value,anchor){let n=node('text',{x,y,fill:'#a4a4ad','font-size':12,'font-family':'system-ui, sans-serif','text-anchor':anchor});n.textContent=value}
+const left=42,right=w-16,top=12,bot=h-30;
+let steps=4;
+if(id==='success'){max=100}else{let step=Math.max(1,Math.ceil(max/4));steps=Math.max(1,Math.ceil(max/step));max=steps*step}
+for(let i=0;i<=steps;i++){
+ let y=bot-(bot-top)*i/steps;
+ node('line',{x1:left,y1:y,x2:right,y2:y,stroke:'#303033','stroke-width':1});
+ label(left-6,y+3,Number((max*i/steps).toFixed(1)),'end');
+}
+const now=Math.floor(Date.now()/60000)*60000;
+for(let i=0;i<60;i++){
+ let date=new Date(now-(59-i)*60000);
+ if(date.getMinutes()%15!==0)continue;
+ let x=left+(right-left)*i/59;
+ node('line',{x1:x,y1:top,x2:x,y2:bot,stroke:'#38383c','stroke-width':1,'stroke-dasharray':'3 3'});
+ let time=date.toLocaleTimeString([], {hour:'2-digit',minute:'2-digit',hourCycle:'h23'});
+ label(Math.max(24,Math.min(w-24,x)),h-9,time,'middle');
+}
+for(let s of series){
+ let d='',open=false;
+ s.values.forEach((v,i)=>{
+  if(v===null){open=false;return}
+  let x=left+(right-left)*i/59,y=bot-(bot-top)*v/max;
+  d+=(open?' L':' M')+x.toFixed(2)+','+y.toFixed(2);open=true;
+ });
+ node('path',{d,fill:'none',stroke:s.color,'stroke-width':1.7,'stroke-linecap':'round','stroke-linejoin':'round','vector-effect':'non-scaling-stroke'});
+}
+}
+let lastStats=null;
+function overview(s){lastStats=s;let errors=Object.values(s.errors).reduce((a,b)=>a+b,0), done=s.success+errors;let cards=$('cards');cards.replaceChildren();[['Total requests',s.total,''],['Success rate',done?(100*s.success/done).toFixed(1)+'%':'100%','ok'],['Error rate',done?(100*errors/done).toFixed(1)+'%':'0%','bad'],['In flight',s.pending,'']].forEach(([l,v,c])=>{let e=el('div',undefined,'card');e.append(el('div',l,'label'),el('div',v,'number '+c));cards.append(e)});
+let sources=$('sources');sources.replaceChildren();Object.entries(s.sources).sort((a,b)=>b[1]-a[1]).forEach(([name,n])=>{let r=el('div',undefined,'barrow'),track=el('div',undefined,'track'),fill=el('div',undefined,'fill');fill.style.width=(100*n/Math.max(1,s.total))+'%';track.append(fill);r.append(el('span',name),track,el('span',n));sources.append(r)});if(!s.total)sources.append(el('span','No requests yet','muted'));
+let now=Math.floor(Date.now()/60000)*60000,keys=Array.from({length:60},(_,i)=>new Date(now-(59-i)*60000).toISOString().slice(0,16)+'Z');
+let volume=keys.map(k=>s.minutes[k]?.total||0);chart('volume',[{values:volume,color:'#69a9ff'}],Math.max(...volume));
+chart('success',[{values:keys.map(k=>{let m=s.minutes[k];return m&&m.done?100*m.success/m.done:100}),color:'#4bd6a2'}],100);
+let codes=Object.keys(s.statuses).sort((a,b)=>Number(a)-Number(b)),statusColor=c=>Number(c)<400?'#4bd6a2':colors[codes.filter(x=>Number(x)>=400).indexOf(c)%colors.length],series=codes.map(code=>({color:statusColor(code),values:keys.map(k=>s.minutes[k]?.statuses?.[code]||0)}));
+chart('errors',series,Math.max(1,...series.flatMap(x=>x.values)));$('errorLegend').replaceChildren(...codes.map((c,i)=>{let e=el('span'),d=el('i',undefined,'dot');d.style.background=statusColor(c);e.append(d,document.createTextNode(c+' · '+s.statuses[c]));return e}))}
+function jsonView(data){
+ let pre=el('pre',undefined,'jsoncode'),text=JSON.stringify(data??null,null,2);
+ let token=/"(?:\\.|[^"\\])*"\s*:|"(?:\\.|[^"\\])*"|\b(?:true|false|null)\b|-?\b\d+(?:\.\d+)?(?:[eE][+-]?\d+)?/g;
+ let end=0,m;
+ while((m=token.exec(text))){
+  pre.append(document.createTextNode(text.slice(end,m.index)));
+  let v=m[0],cls=v.endsWith(':')?'key':v.startsWith('"')?'str':'num';
+  pre.append(el('span',v,cls));end=token.lastIndex;
+ }
+ pre.append(document.createTextNode(text.slice(end)));return pre;
+}
+function show(r){
+ selected=r.id;renderRows();let d=$('detail');
+ d.replaceChildren(el('h2','Request '+r.id),el('p',r.source+' · '+(r.status??'pending')+' · '+(r.seconds??'—')+'s'));
+ let meta=el('div',undefined,'requestmeta');
+ for(let [label,value] of [['URL',r.url||'Not recorded for this older request'],['Endpoint',r.method+' '+r.path]]){
+  let line=el('div');line.append(el('span',label,'label'),el('code',value));meta.append(line);
+ }
+ d.append(meta);
+ for(let [label,data] of [['Request JSON',r.request],['Response JSON',r.response]]){
+  let bar=el('div',undefined,'toolbar'),button=el('button','Copy JSON');
+  button.onclick=async()=>{try{await navigator.clipboard.writeText(JSON.stringify(data??null,null,2));button.textContent='Copied';setTimeout(()=>button.textContent='Copy JSON',1300)}catch{button.textContent='Copy unavailable'}};
+  bar.append(el('h2',label),button);d.append(bar,jsonView(data));
+ }
+ if(r.error)d.append(el('p','Error: '+r.error,'notice'));
+}
+function renderRows(){let q=$('filter').value.toLowerCase(),root=$('rows');root.replaceChildren();records.filter(r=>[r.id,r.source,r.status,r.path].join(' ').toLowerCase().includes(q)).forEach(r=>{let row=el('div',undefined,'row'+(selected===r.id?' selected':'')),top=el('div',undefined,'rowtop');top.append(el('strong',r.source),el('span',r.status??'pending','badge '+(r.status>=400?'bad':'ok')));row.append(top,el('div',r.method+' '+r.path,'muted'),el('div',new Date(r.timestamp).toLocaleString()+' · '+r.id,'muted'));row.onclick=async()=>{try{let detail=await get('requests?id='+encodeURIComponent(r.id));if(detail)show(detail)}catch{}};root.append(row)});if(!root.children.length)root.append(el('p','No matching requests'))}
+$('filter').oninput=renderRows;
+$('pause').onclick=()=>{paused=!paused;$('pause').textContent=paused?'Resume':'Pause';refresh()};
+$('latest').onclick=()=>{let box=$('loglines');box.scrollTop=box.scrollHeight};
+async function refresh(){try{
+overview(await get('stats'));records=await get('requests');renderRows();
+if(!paused){
+ let data=await get('logs?revision='+encodeURIComponent(logRevision)),box=$('loglines');
+ if(data.entries){
+  let atBottom=!logRevision||box.scrollHeight-box.scrollTop-box.clientHeight<35;
+  let bounds=box.getBoundingClientRect(),anchor=Array.from(box.children).find(n=>n.getBoundingClientRect().bottom>bounds.top);
+  let anchorId=anchor?.dataset.id,offset=anchor?anchor.getBoundingClientRect().top-bounds.top:0,oldTop=box.scrollTop;
+  box.replaceChildren(...data.entries.map(l=>{let item=el('div',undefined,'log');item.dataset.id=l.id;item.append(el('pre',l.entry));return item}));
+  let restored=Array.from(box.children).find(n=>n.dataset.id===anchorId);
+  box.scrollTop=atBottom?box.scrollHeight:restored?box.scrollTop+restored.getBoundingClientRect().top-box.getBoundingClientRect().top-offset:oldTop;
+ }
+ logRevision=data.revision;
+}
+$('live').textContent='Connected';$('err').textContent=''}catch(e){$('live').textContent='Disconnected';$('err').textContent='Unable to refresh gateway data.'}}
+window.addEventListener('resize',()=>{if(lastStats)overview(lastStats)});
+refresh();setInterval(refresh,2500);
+</script></body></html>

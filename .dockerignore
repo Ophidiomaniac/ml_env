@@ -1,0 +1,14 @@
+.git
+.env
+.env.*
+logs
+archive
+experiments
+scripts
+config
+**/__pycache__
+**/*.log
+**/*.sqlite*
+**/*.db
+**/*.pem
+**/*.key

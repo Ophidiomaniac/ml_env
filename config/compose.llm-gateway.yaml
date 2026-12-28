@@ -1,0 +1,21 @@
+# From ml_env, use docker compose -f compose.yaml -f config/compose.llm-gateway.yaml. Set GAMBIT_LLM_LOG_DIR in ml_env/.env
+# if the default D: drive location is unsuitable.
+services:
+  llm-gateway:
+    build:
+      context: ./docker/llm-gateway
+    restart: unless-stopped
+    environment:
+      LLM_UPSTREAM: http://llm-server:8000
+      LLM_LOG_PATH: /logs/requests.jsonl
+      LLM_LOG_PROMPTS: ${LLM_LOG_PROMPTS:-true}
+      LLM_LOG_RESPONSES: ${LLM_LOG_RESPONSES:-true}
+    ports:
+      - "127.0.0.1:8100:8000"
+    volumes:
+      - ${GAMBIT_LLM_LOG_DIR:-/mnt/d/ML/Outputs/llm-logs}:/logs
+    logging:
+      driver: json-file
+      options:
+        max-size: 20m
+        max-file: "3"

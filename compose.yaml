@@ -1,0 +1,162 @@
+services:
+  # ==================================================
+  # 1. Core ML environment
+  # ==================================================
+  core-ml:
+    build:
+      context: .
+      dockerfile: docker/ml/Dockerfile
+
+    working_dir: /workspace
+    user: "${PUID}:${PGID}"
+
+    environment:
+      HOME: /tmp
+      PYTHONUNBUFFERED: "1"
+      OPENAI_BASE_URL: ${LLM_CLIENT_BASE_URL:-http://llm-gateway:8000/v1}
+      LLM_BASE_URL: ${LLM_GATEWAY_URL:-http://llm-gateway:8000}
+      JUPYTER_TOKEN: ${JUPYTER_TOKEN}
+      HF_HOME: /data/Cache/HuggingFace
+      TORCH_HOME: /data/Cache/Torch
+      MONGO_ROOT_USERNAME: ${MONGO_ROOT_USERNAME}
+      MONGO_ROOT_PASSWORD: ${MONGO_ROOT_PASSWORD}
+      MYSQL_ROOT_PASSWORD: ${MYSQL_ROOT_PASSWORD}
+      MYSQL_DATABASE: ${MYSQL_DATABASE}
+
+    ports:
+      - "127.0.0.1:${JUPYTER_PORT}:8888"
+
+    volumes:
+      # Ubuntu development directories
+      - "${ML_TUTORIALS_ROOT}:/workspace/ml"
+      - "${PROJECTS_ROOT}:/workspace/projects"
+      - "${DSA_ROOT:?Set DSA_ROOT in .env}:/workspace/dsa"
+
+      # ML data stored on D:
+      - "${ML_DATA_ROOT}/Models:/data/Models"
+      - "${ML_DATA_ROOT}/Datasets:/data/Datasets"
+      - "${ML_DATA_ROOT}/Checkpoints:/data/Checkpoints"
+      - "${ML_DATA_ROOT}/Outputs:/data/Outputs"
+      - "${ML_DATA_ROOT}/Cache:/data/Cache"
+
+    # Pass the NVIDIA GPU into the container
+    gpus: all
+
+    command:
+      - jupyter
+      - lab
+      - --ip=0.0.0.0
+      - --port=8888
+      - --no-browser
+      - --ServerApp.token=${JUPYTER_TOKEN}
+      - --ServerApp.root_dir=/workspace
+
+    restart: unless-stopped
+
+  # ==================================================
+  # 2. MongoDB
+  # ==================================================
+  mongo:
+    image: mongo:8.0
+
+    ports:
+      - "127.0.0.1:${MONGO_PORT}:27017"
+
+    environment:
+      MONGO_INITDB_ROOT_USERNAME: ${MONGO_ROOT_USERNAME}
+      MONGO_INITDB_ROOT_PASSWORD: ${MONGO_ROOT_PASSWORD}
+
+    volumes:
+      - mongo_data:/data/db
+
+    restart: unless-stopped
+
+  # ==================================================
+  # 3. MySQL
+  # ==================================================
+  mysql:
+    image: mysql:8.4
+
+    ports:
+      - "127.0.0.1:${MYSQL_PORT}:3306"
+
+    environment:
+      MYSQL_ROOT_PASSWORD: ${MYSQL_ROOT_PASSWORD}
+      MYSQL_DATABASE: ${MYSQL_DATABASE}
+
+    volumes:
+      - mysql_data:/var/lib/mysql
+
+    restart: unless-stopped
+
+
+  # ==================================================
+  # 4. LLM inference server
+  # ==================================================
+  llm-server:
+    image: ghcr.io/ggml-org/llama.cpp:server-cuda
+
+    ports:
+      - "127.0.0.1:18001:8000"
+
+    volumes:
+      - "${ML_DATA_ROOT}/Models:/models:ro"
+
+    gpus: all
+
+    command:
+      - "-m"
+      - "${LLM_MODEL_PATH:-/models/Qwen3.5-9B-GGUF/Qwen3.5-9B-Q4_K_M.gguf}"
+      - "--host"
+      - "0.0.0.0"
+      - "--port"
+      - "8000"
+      - "--alias"
+      - "${LLM_MODEL_NAME}"
+      - "--ctx-size"
+      - "${LLM_CONTEXT_SIZE}"
+      - "--n-gpu-layers"
+      - "99"
+      - "--parallel"
+      - "${LLM_PARALLEL_SLOTS}"
+      - "--flash-attn"
+      - "${LLM_FLASH_ATTENTION}"
+      - "--batch-size"
+      - "${LLM_BATCH_SIZE}"
+      - "--ubatch-size"
+      - "${LLM_UBATCH_SIZE}"
+      - "--kv-unified"
+
+    restart: unless-stopped
+
+    healthcheck:
+      test: ["CMD", "curl", "-f", "http://localhost:8000/health"]
+      interval: 30s
+      timeout: 10s
+      retries: 3
+      start_period: 60s
+
+  llm-gateway:
+    build:
+      context: ./docker/llm-gateway
+    restart: unless-stopped
+    environment:
+      LLM_UPSTREAM: http://llm-server:8000
+      LLM_LOG_PATH: /logs/requests.log
+      LLM_LOG_PROMPTS: ${LLM_LOG_PROMPTS:-true}
+      LLM_LOG_RESPONSES: ${LLM_LOG_RESPONSES:-true}
+    ports:
+      - "127.0.0.1:${LLM_PORT:-8000}:8000"
+    volumes:
+      - ${GAMBIT_LLM_LOG_DIR:-/mnt/d/ML/Outputs/llm-logs}:/logs
+    logging:
+      driver: json-file
+      options:
+        max-size: 20m
+        max-file: "3"
+
+volumes:
+  mysql_data:
+    name: ml_env_mysql_data
+  mongo_data:
+    name: ml_env_mongo_data
