@@ -50,8 +50,10 @@ disable chat content logging. Restrict access to the gateway and its data;
 it does not provide authentication.
 
 The dashboard's token throughput cards show gateway-wide tokens per second
-over a rolling five-second window. Input counts processed prompt tokens
-excluding cached tokens. Total output includes reasoning and actual output,
+over a rolling five-second window. Input is sampled from llama.cpp's /slots
+endpoint while gateway chats are active, excluding cached tokens. Concurrent
+direct server requests can contribute to this sampled input rate. Short
+prefills may be missed between samples. Total output includes reasoning and actual output,
 including tool calls. Streaming deltas are estimated until final usage
 arrives. Reasoning counts may use the model tokenizer when the server does
 not report them. Non-streaming rates are estimated from server timings.

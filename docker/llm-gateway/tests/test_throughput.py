@@ -9,6 +9,7 @@ class ThroughputTests(unittest.TestCase):
         throughput._events.clear()
         throughput._intervals.clear()
         self.now = 100.0
+        throughput._input_available = None
         self.clock = patch("throughput.time.monotonic", side_effect=lambda: self.now)
         self.clock.start()
         self.addCleanup(self.clock.stop)
@@ -17,13 +18,18 @@ class ThroughputTests(unittest.TestCase):
 
     def test_stream_progress_and_final_counts(self):
         rate = throughput.RequestRate("one", clock=lambda: self.now)
-        rate.progress({"processed": 30, "cache": 10})
-        rate.progress({"processed": 50, "cache": 10})
+        sampler = throughput.SlotSampler(lambda: [])
+        sampler.observe([{"id": 1, "id_task": 10, "is_processing": True,
+                          "n_prompt_tokens_processed": 20, "n_prompt_tokens_cache": 10}], self.now)
+        sampler.observe([{"id": 1, "id_task": 10, "is_processing": True,
+                          "n_prompt_tokens_processed": 40, "n_prompt_tokens_cache": 10}], self.now)
+        sampler.observe([{"id": 1, "id_task": 10, "is_processing": True,
+                          "n_prompt_tokens_processed": 40, "n_prompt_tokens_cache": 10}], self.now)
         rate.output(reasoning=True)
         rate.output()
         rate.finish({}, 15, 10)
         self.assertEqual(throughput.rates(), {
-            "window_seconds": 5.0, "input": 8.0, "reasoning": 2.0,
+            "window_seconds": 5.0, "input_available": True, "input": 8.0, "reasoning": 2.0,
             "output": 1.0, "total_output": 3.0,
         })
         self.now += 5
@@ -41,7 +47,7 @@ class ThroughputTests(unittest.TestCase):
         rate = throughput.RequestRate("one", clock=lambda: self.now)
         rate.finish({"prompt_n": 100, "prompt_ms": 2000, "predicted_ms": 4000},
                     40, 10)
-        self.assertEqual(throughput.rates()["input"], 10.0)
+        self.assertEqual(throughput.rates()["input"], 0)
         self.assertEqual(throughput.rates()["output"], 6.0)
         self.assertEqual(throughput.rates()["reasoning"], 2.0)
         self.now += 3

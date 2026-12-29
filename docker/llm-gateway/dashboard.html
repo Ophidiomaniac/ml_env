@@ -11,7 +11,7 @@ html{scroll-behavior:smooth}@media(prefers-reduced-motion:reduce){html{scroll-be
 <header><div class="bar"><div class="brand">LLM Gateway</div><span class="live" id="live" role="status">Connecting</span><button id="refresh" type="button" title="Refresh dashboard data now">Refresh</button><nav><a href="#overview">Overview</a><a href="#logs">Live logs</a><a href="#network">Network</a></nav></div></header>
 <main>
 <section id="overview"><h1>Gateway overview</h1><p>Recent retained requests · charts cover the last 3 hours · no completed requests counts as 100% success</p>
-<h2>Token throughput</h2><p>Gateway-wide average over the past 5 seconds. Streaming rates are estimated until final token counts arrive.</p>
+<h2>Token throughput</h2><p>Average over the past 5 seconds. Input is sampled from server slots while gateway requests are active. Streaming output is estimated until final counts arrive.</p>
 <div class="grid cards" id="throughputCards"></div>
 <div class="grid cards" id="cards"></div>
 <div class="grid charts">
@@ -82,7 +82,7 @@ function renderThroughput(t){
  const root=$('throughputCards');root.replaceChildren();
  for(const [label,key] of [['Input','input'],['Total output','total_output'],['Reasoning','reasoning'],['Actual output','output']]){
   const card=el('div',undefined,'card');
-  const value=typeof t?.[key]==='number'?t[key].toFixed(1)+' tok/s':'—';
+  const value=key==='input'&&t?.input_available===false?'Unavailable':typeof t?.[key]==='number'?t[key].toFixed(1)+' tok/s':'—';
   card.append(el('div',label,'label'),el('div',value,'number'));root.append(card);
  }
 }

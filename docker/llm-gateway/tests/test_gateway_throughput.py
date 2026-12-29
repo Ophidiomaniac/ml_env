@@ -19,10 +19,7 @@ class FakeModel(BaseHTTPRequestHandler):
     def do_POST(self):
         self.server.payload = json.loads(self.rfile.read(int(self.headers["Content-Length"])))
         chunks = [
-            {"choices": [{"delta": {"role": "assistant"}}],
-             "prompt_progress": {"processed": 0, "cache": 0}},
-            {"choices": [{"delta": {"role": "assistant"}}],
-             "prompt_progress": {"processed": 20, "cache": 5}},
+            {"choices": [{"delta": {"role": "assistant"}}]},
             {"choices": [{"delta": {"reasoning_content": "private"}}]},
             {"choices": [{"delta": {"content": "answer"}}]},
             {"choices": [], "usage": {"prompt_tokens": 20, "completion_tokens": 6},
@@ -55,7 +52,8 @@ class GatewayThroughputTests(unittest.TestCase):
         throughput._intervals.clear()
         with serve(FakeModel) as (model, model_url), serve(gateway.Handler) as (_, gateway_url):
             with patch.object(gateway, "UPSTREAM", urlsplit(model_url)), \
-                 patch.object(gateway, "emit"), patch.object(gateway, "token_count", return_value=2):
+                 patch.object(gateway, "slot_sampler"), patch.object(gateway, "emit"), \
+                 patch.object(gateway, "token_count", return_value=2):
                 body = json.dumps({"model": "local-model", "identifier": "test",
                                    "messages": [{"role": "user", "content": "test"}],
                                    "stream": True}).encode()
@@ -66,10 +64,10 @@ class GatewayThroughputTests(unittest.TestCase):
                 self.assertNotIn("prompt_progress", data)
                 self.assertIn("answer", data)
                 self.assertIn("data: [DONE]", data)
-                self.assertTrue(model.payload["return_progress"])
+                self.assertNotIn("return_progress", model.payload)
                 self.assertNotIn("identifier", model.payload)
         rates = throughput.rates()
-        self.assertEqual(rates["input"], 3.0)
+        self.assertEqual(rates["input"], 0)
         self.assertEqual(rates["reasoning"], 0.4)
         self.assertEqual(rates["output"], 0.8)
         self.assertEqual(rates["total_output"], 1.2)

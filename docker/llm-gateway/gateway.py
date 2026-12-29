@@ -104,9 +104,26 @@ def conversation_view(messages):
     return result
 
 
-def connection():
+def connection(timeout=1800):
     cls = http.client.HTTPSConnection if UPSTREAM.scheme == "https" else http.client.HTTPConnection
-    return cls(UPSTREAM.hostname, UPSTREAM.port, timeout=1800)
+    return cls(UPSTREAM.hostname, UPSTREAM.port, timeout=timeout)
+
+
+def fetch_slots():
+    conn = connection(timeout=1)
+    try:
+        conn.request("GET", "/slots")
+        response = conn.getresponse()
+        if response.status != 200:
+            raise OSError("Slot status unavailable")
+        return json.loads(response.read())
+    except http.client.HTTPException as exc:
+        raise OSError("Slot status unavailable") from exc
+    finally:
+        conn.close()
+
+
+slot_sampler = throughput.SlotSampler(fetch_slots)
 
 
 def token_count(text):
@@ -156,9 +173,6 @@ class Handler(BaseHTTPRequestHandler):
         params = {k: v for k, v in payload.items() if k != "messages"} if chat else {}
         if chat and payload.get("stream"):
             payload.setdefault("stream_options", {})["include_usage"] = True
-        client_progress = bool(payload.get("return_progress"))
-        if chat and payload.get("stream") and os.environ.get("LLM_ENGINE") != "vllm":
-            payload["return_progress"] = True
         if chat and os.environ.get("LLM_ENGINE") == "vllm":
             if "reasoning_budget_tokens" in payload:
                 payload["thinking_token_budget"] = payload.pop("reasoning_budget_tokens")
@@ -180,6 +194,8 @@ class Handler(BaseHTTPRequestHandler):
         rate = throughput.RequestRate(request_id)
         conn = connection()
         status, error, sent_headers = 502, None, False
+        if chat:
+            slot_sampler.begin()
         try:
             headers = {"Content-Type": self.headers.get("Content-Type", "application/json")}
             if self.headers.get("Authorization"):
@@ -201,8 +217,6 @@ class Handler(BaseHTTPRequestHandler):
                     usage = obj["usage"]
                 if obj.get("timings"):
                     timings = obj["timings"]
-                if isinstance(obj.get("prompt_progress"), dict):
-                    rate.progress(obj["prompt_progress"])
                 for choice in obj.get("choices", []):
                     part = choice.get("delta") or choice.get("message") or {}
                     if payload.get("stream"):
@@ -227,37 +241,15 @@ class Handler(BaseHTTPRequestHandler):
                         finish = choice["finish_reason"]
 
             if chat and payload.get("stream") and status < 400:
-                skip_blank = False
-                progress_role_sent = False
                 while True:
                     line = upstream.readline()
                     if not line:
                         break
-                    if skip_blank and not line.strip():
-                        skip_blank = False
-                        continue
-                    skip_blank = False
                     if line.startswith(b"data:"):
                         raw = line[5:].strip()
                         if raw and raw != b"[DONE]":
                             try:
-                                chunk = json.loads(raw)
-                                collect(chunk)
-                                if "prompt_progress" in chunk and not client_progress:
-                                    chunk.pop("prompt_progress")
-                                    choices = chunk.get("choices") or []
-                                    has_output = any(
-                                        c.get("finish_reason") or any(
-                                            (c.get("delta") or {}).get(k)
-                                            for k in ("content", "reasoning_content", "reasoning", "tool_calls")
-                                        ) for c in choices
-                                    )
-                                    if not has_output and not chunk.get("usage"):
-                                        if progress_role_sent:
-                                            skip_blank = True
-                                            continue
-                                        progress_role_sent = True
-                                    line = b"data: " + json.dumps(chunk, ensure_ascii=False).encode() + b"\n"
+                                collect(json.loads(raw))
                             except ValueError:
                                 pass
                     self.wfile.write(line)
@@ -292,6 +284,8 @@ class Handler(BaseHTTPRequestHandler):
         finally:
             upstream_finished = time.monotonic()
             conn.close()
+            if chat:
+                slot_sampler.end()
             elapsed = round(time.monotonic() - started, 3)
             if RESPONSE_LOG and chat and payload.get("stream") and status < 400:
                 message = {"role": "assistant", "content": "".join(response_text)}

@@ -1,12 +1,13 @@
 """Rolling gateway-wide token rates. No prompt or reasoning text is stored."""
 from collections import deque
-from threading import Lock
+from threading import Condition, Lock, Thread
 import time
 
 WINDOW = 5.0
 _lock = Lock()
 _events = deque()
 _intervals = []
+_input_available = None
 
 
 def _prune(now):
@@ -20,34 +21,82 @@ def _add(now, request_id, kind, count):
         _events.append([now, request_id, kind, count])
 
 
+class SlotSampler:
+    """Sample llama.cpp's live prompt counters while gateway chats are active."""
+
+    def __init__(self, fetch, interval=0.15):
+        self.fetch = fetch
+        self.interval = interval
+        self.condition = Condition()
+        self.active = 0
+        self.thread = None
+        self.seen = {}
+
+    def begin(self):
+        with self.condition:
+            self.active += 1
+            if self.thread is None:
+                self.thread = Thread(target=self._run, daemon=True, name="prompt-sampler")
+                self.thread.start()
+            self.condition.notify_all()
+
+    def end(self):
+        with self.condition:
+            self.active = max(0, self.active - 1)
+            self.condition.notify_all()
+
+    def observe(self, slots, now):
+        global _input_available
+        current = {}
+        with _lock:
+            _input_available = True
+            _prune(now)
+            for slot in slots:
+                if not isinstance(slot, dict) or not slot.get("is_processing"):
+                    continue
+                task = slot.get("id_task")
+                processed = slot.get("n_prompt_tokens_processed")
+                if not isinstance(task, int) or not isinstance(processed, int) or processed < 0:
+                    continue
+                key = (slot.get("id"), task)
+                previous = self.seen.get(key, 0)
+                # This counter excludes cached tokens and stays fixed during decoding.
+                _add(now, str(key), "input", max(0, processed - previous))
+                current[key] = max(previous, processed)
+            self.seen = current
+
+    def _run(self):
+        global _input_available
+        while True:
+            with self.condition:
+                if not self.active:
+                    self.seen.clear()
+                self.condition.wait_for(lambda: self.active > 0)
+            try:
+                slots = self.fetch()
+                if not isinstance(slots, list):
+                    raise ValueError("Invalid slot response")
+                self.observe(slots, time.monotonic())
+            except (OSError, ValueError):
+                with _lock:
+                    _input_available = False
+            with self.condition:
+                if self.active:
+                    self.condition.wait(timeout=self.interval)
+
+
 class RequestRate:
     """Track progress and reconcile streamed estimates with final usage."""
 
     def __init__(self, request_id, clock=time.monotonic):
         self.id = request_id
         self.clock = clock
-        self.input_seen = 0
         self.reasoning_chunks = 0
         self.output_chunks = 0
-        self.first_output = None
-
-    def progress(self, progress):
-        processed = progress.get("processed")
-        cached = progress.get("cache", 0)
-        if not isinstance(processed, int) or not isinstance(cached, int):
-            return
-        count = max(0, processed - cached)
-        now = self.clock()
-        with _lock:
-            _prune(now)
-            _add(now, self.id, "input", max(0, count - self.input_seen))
-        self.input_seen = max(self.input_seen, count)
 
     def output(self, reasoning=False):
         # SSE deltas can contain multiple tokens. Reconcile with usage at finish.
         now = self.clock()
-        if self.first_output is None:
-            self.first_output = now
         kind = "reasoning" if reasoning else "output"
         if reasoning:
             self.reasoning_chunks += 1
@@ -65,14 +114,6 @@ class RequestRate:
             _prune(now)
             predicted_ms = timings.get("predicted_ms", 0)
             predicted_s = predicted_ms / 1000 if isinstance(predicted_ms, (int, float)) else 0
-            # Non-streaming requests have no progress events. Approximate the
-            # prefill interval using the server's measured prompt duration.
-            if not self.input_seen:
-                count = timings.get("prompt_n")
-                ms = timings.get("prompt_ms")
-                if isinstance(count, int) and count > 0 and isinstance(ms, (int, float)) and ms > 0:
-                    end = self.first_output if self.first_output is not None else ended - predicted_s
-                    _intervals.append([end - ms / 1000, end, "input", count])
             if not isinstance(completion_tokens, int) or not isinstance(reasoning_tokens, int):
                 return
             reasoning_tokens = min(max(0, reasoning_tokens), max(0, completion_tokens))
@@ -101,6 +142,6 @@ def rates():
             overlap = max(0, min(now, end) - max(now - WINDOW, start))
             if end > start:
                 totals[kind] += count * overlap / (end - start)
-    return {"window_seconds": WINDOW,
+    return {"window_seconds": WINDOW, "input_available": _input_available,
             **{kind: round(count / WINDOW, 1) for kind, count in totals.items()},
             "total_output": round((totals["reasoning"] + totals["output"]) / WINDOW, 1)}
