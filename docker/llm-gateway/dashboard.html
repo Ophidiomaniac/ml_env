@@ -120,7 +120,33 @@ function show(r){
  }
  if(r.error)d.append(el('p','Error: '+r.error,'notice'));
 }
-function renderRows(){let q=$('filter').value.toLowerCase(),root=$('rows');root.replaceChildren();records.filter(r=>[r.id,r.source,r.status,r.path].join(' ').toLowerCase().includes(q)).forEach(r=>{let row=el('div',undefined,'row'+(selected===r.id?' selected':'')),top=el('div',undefined,'rowtop');top.append(el('strong',r.source),el('span',r.status??'pending','badge '+(r.status>=400?'bad':'ok')));row.append(top,el('div',r.method+' '+r.path,'muted'),el('div',new Date(r.timestamp).toLocaleString()+' · '+r.id,'muted'));row.onclick=async()=>{try{let detail=await get('requests?id='+encodeURIComponent(r.id));if(detail)show(detail)}catch{}};root.append(row)});if(!root.children.length)root.append(el('p','No matching requests'))}
+function relativeTime(timestamp,now=Date.now()){
+ const time=new Date(timestamp).getTime();
+ if(!Number.isFinite(time))return 'Unknown time';
+ const seconds=Math.max(0,Math.floor((now-time)/1000));
+ if(seconds<5)return 'Just now';
+ for(const [unit,size] of [['day',86400],['hour',3600],['minute',60],['second',1]]){
+  if(seconds>=size){
+   const n=Math.floor(seconds/size);
+   const name=unit+(n===1?'':'s');
+   return n+' '+name+' ago';
+  }
+ }
+ return 'Just now';
+}
+function renderRows(){
+ let q=$('filter').value.toLowerCase(),root=$('rows');root.replaceChildren();
+ records.filter(r=>[r.id,r.source,r.status,r.path].join(' ').toLowerCase().includes(q)).forEach(r=>{
+  let row=el('div',undefined,'row'+(selected===r.id?' selected':'')),top=el('div',undefined,'rowtop');
+  top.append(el('strong',r.source),el('span',r.status??'pending','badge '+(r.status>=400?'bad':'ok')));
+  const stamp=el('time',relativeTime(r.timestamp));stamp.dateTime=r.timestamp;stamp.title=new Date(r.timestamp).toLocaleString();
+  const meta=el('div',undefined,'muted');meta.append(stamp,document.createTextNode(' · '+r.id));
+  row.append(top,el('div',r.method+' '+r.path,'muted'),meta);
+  row.onclick=async()=>{try{let detail=await get('requests?id='+encodeURIComponent(r.id));if(detail)show(detail)}catch{}};
+  root.append(row);
+ });
+ if(!root.children.length)root.append(el('p','No matching requests'));
+}
 $('filter').oninput=renderRows;
 $('pause').onclick=()=>{paused=!paused;$('pause').textContent=paused?'Resume':'Pause';refresh()};
 $('latest').onclick=()=>{let box=$('loglines');box.scrollTop=box.scrollHeight};
