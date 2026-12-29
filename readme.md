@@ -49,6 +49,14 @@ can be sensitive. Set LLM_LOG_PROMPTS=false or LLM_LOG_RESPONSES=false to
 disable chat content logging. Restrict access to the gateway and its data;
 it does not provide authentication.
 
+The dashboard's token throughput cards show gateway-wide tokens per second
+over a rolling five-second window. Input counts processed prompt tokens
+excluding cached tokens. Total output includes reasoning and actual output,
+including tool calls. Streaming deltas are estimated until final usage
+arrives. Reasoning counts may use the model tokenizer when the server does
+not report them. Non-streaming rates are estimated from server timings.
+The live window resets when the gateway restarts.
+
 ## Optional Windows sign-in startup
 
 The startup scripts expect WSL, Docker Desktop, and sibling Gambit and Money

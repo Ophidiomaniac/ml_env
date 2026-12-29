@@ -1,5 +1,6 @@
 """OpenAI-compatible logging proxy. Private reasoning is counted, never logged."""
 import dashboard
+import throughput
 import re
 from copy import deepcopy
 import http.client
@@ -155,6 +156,9 @@ class Handler(BaseHTTPRequestHandler):
         params = {k: v for k, v in payload.items() if k != "messages"} if chat else {}
         if chat and payload.get("stream"):
             payload.setdefault("stream_options", {})["include_usage"] = True
+        client_progress = bool(payload.get("return_progress"))
+        if chat and payload.get("stream") and os.environ.get("LLM_ENGINE") != "vllm":
+            payload["return_progress"] = True
         if chat and os.environ.get("LLM_ENGINE") == "vllm":
             if "reasoning_budget_tokens" in payload:
                 payload["thinking_token_budget"] = payload.pop("reasoning_budget_tokens")
@@ -172,6 +176,8 @@ class Handler(BaseHTTPRequestHandler):
                                         request_url)
         response_json = None
         response_text, reasoning, usage, finish, tool_calls = [], [], {}, None, {}
+        timings = {}
+        rate = throughput.RequestRate(request_id)
         conn = connection()
         status, error, sent_headers = 502, None, False
         try:
@@ -190,11 +196,20 @@ class Handler(BaseHTTPRequestHandler):
             self.close_connection = True
 
             def collect(obj):
-                nonlocal usage, finish
+                nonlocal usage, finish, timings
                 if obj.get("usage"):
                     usage = obj["usage"]
+                if obj.get("timings"):
+                    timings = obj["timings"]
+                if isinstance(obj.get("prompt_progress"), dict):
+                    rate.progress(obj["prompt_progress"])
                 for choice in obj.get("choices", []):
                     part = choice.get("delta") or choice.get("message") or {}
+                    if payload.get("stream"):
+                        if part.get("reasoning_content") or part.get("reasoning"):
+                            rate.output(reasoning=True)
+                        if part.get("content") or part.get("tool_calls"):
+                            rate.output()
                     for index, call in enumerate(part.get("tool_calls") or []):
                         key = (choice.get("index", 0), call.get("index", index))
                         target = tool_calls.setdefault(key, {"id": "", "type": "", "function": {"name": "", "arguments": ""}})
@@ -212,19 +227,41 @@ class Handler(BaseHTTPRequestHandler):
                         finish = choice["finish_reason"]
 
             if chat and payload.get("stream") and status < 400:
+                skip_blank = False
+                progress_role_sent = False
                 while True:
                     line = upstream.readline()
                     if not line:
                         break
-                    self.wfile.write(line)
-                    self.wfile.flush()
+                    if skip_blank and not line.strip():
+                        skip_blank = False
+                        continue
+                    skip_blank = False
                     if line.startswith(b"data:"):
                         raw = line[5:].strip()
                         if raw and raw != b"[DONE]":
                             try:
-                                collect(json.loads(raw))
+                                chunk = json.loads(raw)
+                                collect(chunk)
+                                if "prompt_progress" in chunk and not client_progress:
+                                    chunk.pop("prompt_progress")
+                                    choices = chunk.get("choices") or []
+                                    has_output = any(
+                                        c.get("finish_reason") or any(
+                                            (c.get("delta") or {}).get(k)
+                                            for k in ("content", "reasoning_content", "reasoning", "tool_calls")
+                                        ) for c in choices
+                                    )
+                                    if not has_output and not chunk.get("usage"):
+                                        if progress_role_sent:
+                                            skip_blank = True
+                                            continue
+                                        progress_role_sent = True
+                                    line = b"data: " + json.dumps(chunk, ensure_ascii=False).encode() + b"\n"
                             except ValueError:
                                 pass
+                    self.wfile.write(line)
+                    self.wfile.flush()
             else:
                 data = upstream.read()
                 if RESPONSE_LOG:
@@ -253,6 +290,7 @@ class Handler(BaseHTTPRequestHandler):
                 except OSError:
                     pass
         finally:
+            upstream_finished = time.monotonic()
             conn.close()
             elapsed = round(time.monotonic() - started, 3)
             if RESPONSE_LOG and chat and payload.get("stream") and status < 400:
@@ -272,6 +310,9 @@ class Handler(BaseHTTPRequestHandler):
                     or payload.get("reasoning_effort") == "none"
                 ):
                     reasoning_tokens = 0
+                if reasoning_tokens is None and usage.get("completion_tokens") is not None and not reasoning:
+                    reasoning_tokens = 0
+                rate.finish(timings, usage.get("completion_tokens"), reasoning_tokens, upstream_finished)
                 reasoning_estimated = reasoning_tokens is not None and not details.get("reasoning_tokens") and bool(reasoning)
                 record = {
                     "request_id": request_id, "status": status,

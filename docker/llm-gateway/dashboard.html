@@ -11,6 +11,8 @@ html{scroll-behavior:smooth}@media(prefers-reduced-motion:reduce){html{scroll-be
 <header><div class="bar"><div class="brand">LLM Gateway</div><span class="live" id="live" role="status">Connecting</span><button id="refresh" type="button" title="Refresh dashboard data now">Refresh</button><nav><a href="#overview">Overview</a><a href="#logs">Live logs</a><a href="#network">Network</a></nav></div></header>
 <main>
 <section id="overview"><h1>Gateway overview</h1><p>Recent retained requests · charts cover the last 3 hours · no completed requests counts as 100% success</p>
+<h2>Token throughput</h2><p>Gateway-wide average over the past 5 seconds. Streaming rates are estimated until final token counts arrive.</p>
+<div class="grid cards" id="throughputCards"></div>
 <div class="grid cards" id="cards"></div>
 <div class="grid charts">
 <div class="panel"><h2>Incoming requests</h2><svg class="chart" id="volume" viewBox="0 0 500 180" ></svg></div>
@@ -76,7 +78,16 @@ for(let s of series){
 }
 }
 let lastStats=null;
+function renderThroughput(t){
+ const root=$('throughputCards');root.replaceChildren();
+ for(const [label,key] of [['Input','input'],['Total output','total_output'],['Reasoning','reasoning'],['Actual output','output']]){
+  const card=el('div',undefined,'card');
+  const value=typeof t?.[key]==='number'?t[key].toFixed(1)+' tok/s':'—';
+  card.append(el('div',label,'label'),el('div',value,'number'));root.append(card);
+ }
+}
 function overview(s){lastStats=s;let errors=Object.values(s.errors).reduce((a,b)=>a+b,0), done=s.success+errors;let cards=$('cards');cards.replaceChildren();[['Total requests',s.total,''],['Success rate',done?(100*s.success/done).toFixed(1)+'%':'100%','ok'],['Error rate',done?(100*errors/done).toFixed(1)+'%':'0%','bad'],['In flight',s.pending,'']].forEach(([l,v,c])=>{let e=el('div',undefined,'card');e.append(el('div',l,'label'),el('div',v,'number '+c));cards.append(e)});
+renderThroughput(s.throughput);
 let sources=$('sources');sources.replaceChildren();Object.entries(s.sources).sort((a,b)=>b[1]-a[1]).forEach(([name,n])=>{let r=el('div',undefined,'barrow'),track=el('div',undefined,'track'),fill=el('div',undefined,'fill');fill.style.width=(100*n/Math.max(1,s.total))+'%';track.append(fill);r.append(el('span',name),track,el('span',n));sources.append(r)});if(!s.total)sources.append(el('span','No requests yet','muted'));
 let now=Math.floor(Date.now()/60000)*60000,keys=Array.from({length:CHART_MINUTES},(_,i)=>new Date(now-(CHART_MINUTES-1-i)*60000).toISOString().slice(0,16)+'Z');
 let volume=keys.map(k=>s.minutes[k]?.total||0);chart('volume',[{values:volume,color:'#69a9ff'}],Math.max(...volume));

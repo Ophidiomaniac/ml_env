@@ -4,6 +4,7 @@ import os
 import sqlite3
 import threading
 import hashlib
+import throughput
 from datetime import datetime, timezone, timedelta
 from pathlib import Path
 from urllib.parse import parse_qs, urlsplit
@@ -145,7 +146,7 @@ def handle(handler):
                     result = [{k: v for k, v in r.items() if k not in ("request", "response")} for r in rows]
             else:
                 result = {"total": len(rows), "pending": 0, "success": 0, "errors": {},
-                          "sources": {}, "minutes": {}, "statuses": {}}
+                          "sources": {}, "minutes": {}, "statuses": {}, "throughput": throughput.rates()}
                 for r in rows:
                     source = r["source"]
                     result["sources"][source] = result["sources"].get(source, 0) + 1
