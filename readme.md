@@ -66,8 +66,11 @@ Tracker projects under ~/projects. Set ML_ENV_PROJECTS_ROOT in the WSL
 environment if the projects live elsewhere. Money Tracker needs its own venv.
 Run scripts/startup/install-startup-task.ps1 from PowerShell through the WSL
 repository share to register the sign-in task. It starts missing containers
-without recreating running ones. Startup and tracker output go to
-logs/startup.log and logs/tracker.log.
+without recreating running ones. Re-run the installer after changing the
+Windows launcher, which is copied to a local Windows directory for sign-in.
+Windows bootstrap output goes to
+%LOCALAPPDATA%\ML-Environment\startup-windows.log. Linux startup and tracker
+output go to logs/startup.log and logs/tracker.log.
 
 ## Persistence
 
